@@ -30,6 +30,8 @@ jobs:
         run: |
           set -o pipefail
           python3 -m py_compile tools/extract_tables.py scripts/make_sprites.py scripts/render_preview.py scripts/make_app_icon.py
+          gcc -O2 -std=c99 -o /tmp/sdf_sprites tools/sdf_sprites.c -lm
+          test -x /tmp/sdf_sprites
           python3 tools/extract_tables.py > /dev/null
           test -f tools/sprites.json
           python3 -c "import json; d=json.load(open('tools/sprites.json')); assert len(d['sprites'])==8; print('sprites do ROM:', {k: len(v) for k,v in d['sprites'].items()})"

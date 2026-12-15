@@ -46,29 +46,71 @@ def tracked(draw, x, y, text, fnt, fill, tracking=0.0, anchor='l'):
     return total
 
 
+def blob(d, color, peak):
+    """imagem RGBA com gradiente radial (diametro d) para nuvens/brilho."""
+    small = 96
+    im = Image.new('RGBA', (small, small), (0, 0, 0, 0))
+    px = im.load()
+    c = (small - 1) / 2.0
+    for y in range(small):
+        for x in range(small):
+            r = ((x - c) ** 2 + (y - c) ** 2) ** 0.5 / c
+            if r >= 1.0:
+                continue
+            a = int(peak * (1.0 - r) ** 2.2)
+            px[x, y] = (color[0], color[1], color[2], a)
+    return im.resize((d, d), Image.BICUBIC)
+
+
 def background():
-    img = Image.new('RGB', (W, H), (5, 2, 14))
+    img = Image.new('RGB', (W, H), (4, 3, 14))
     d = ImageDraw.Draw(img)
-    top, bot = (8, 4, 22), (19, 9, 46)
+    top, bot = (6, 5, 22), (22, 9, 44)
     for y in range(H):
         t = y / H
         d.line([(0, y), (W, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
-    # brilho central
-    glow = Image.new('L', (W, H), 0)
-    gd = ImageDraw.Draw(glow)
-    for r in range(700, 0, -8):
-        v = int(46 * (1 - r / 700))
-        gd.ellipse([W / 2 - r, FIELD_Y + 420 - r * 0.7, W / 2 + r, FIELD_Y + 420 + r * 0.7], fill=v)
-    glow = glow.filter(ImageFilter.GaussianBlur(60))
-    img.paste(Image.new('RGB', (W, H), (44, 24, 96)), (0, 0), glow)
+    img = img.convert('RGBA')
+    # nebulosas
+    for (cx, cy, dd, col, pk) in [(180, 420, 1500, (78, 40, 190), 88), (980, 560, 1300, (14, 110, 190), 70),
+                                  (520, 1480, 1500, (120, 24, 130), 60), (860, 1180, 900, (30, 150, 150), 42),
+                                  (300, 980, 700, (40, 60, 170), 45)]:
+        img.alpha_composite(blob(dd, col, pk), (cx - dd // 2, cy - dd // 2))
+    # planeta no canto superior direito
+    pr = 420
+    planet = Image.new('RGBA', (pr * 2, pr * 2), (0, 0, 0, 0))
+    pmask = Image.new('L', (pr * 2, pr * 2), 0)
+    ImageDraw.Draw(pmask).ellipse([0, 0, pr * 2 - 1, pr * 2 - 1], fill=255)
+    pg = Image.new('RGB', (pr * 2, pr * 2), (10, 24, 60))
+    pgd = ImageDraw.Draw(pg)
+    for yy in range(pr * 2):
+        t = yy / (pr * 2)
+        pgd.line([(0, yy), (pr * 2, yy)], fill=(int(16 + 40 * t), int(40 + 70 * t), int(96 + 110 * t)))
+    planet.paste(pg, (0, 0), pmask)
+    ring = Image.new('L', (pr * 2, pr * 2), 0)
+    ImageDraw.Draw(ring).ellipse([2, 2, pr * 2 - 3, pr * 2 - 3], outline=255, width=10)
+    planet.paste(Image.new('RGB', (pr * 2, pr * 2), (120, 200, 255)), (0, 0), ring)
+    planet = planet.filter(ImageFilter.GaussianBlur(1.2))
+    planet = planet.point(lambda v: int(v * 0.82)) if False else planet
+    img.alpha_composite(planet, (W - 210, -470))
+    # estrelas
     d = ImageDraw.Draw(img)
-    rnd = random.Random(7)
-    for _ in range(220):
+    rnd = random.Random(11)
+    for _ in range(300):
         x = rnd.randint(0, W - 1)
         y = rnd.randint(0, H - 1)
-        v = rnd.randint(90, 220)
-        d.point((x, y), fill=(v, v, min(255, v + 40)))
-    return img
+        v = rnd.randint(120, 255)
+        r = 1 if rnd.random() < 0.75 else 2
+        d.ellipse([x, y, x + r, y + r], fill=(v, v, min(255, v + 20), 255))
+    for (x, y) in [(150, 210), (930, 180), (760, 700), (220, 900), (900, 1350), (420, 300)]:
+        img.alpha_composite(blob(26, (210, 235, 255), 220), (x - 13, y - 13))
+        d.line([(x - 12, y), (x + 12, y)], fill=(210, 235, 255, 110))
+        d.line([(x, y - 12), (x, y + 12)], fill=(210, 235, 255, 110))
+    # vinheta suave
+    vg = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(vg).ellipse([-int(W * 0.30), -int(H * 0.16), W + int(W * 0.30), H + int(H * 0.16)], fill=255)
+    vg = vg.filter(ImageFilter.GaussianBlur(110))
+    img.paste(Image.new('RGB', (W, H), (0, 0, 0)), (0, 0), Image.eval(vg, lambda v: int((255 - v) * 0.55)))
+    return img.convert('RGB')
 
 
 def sprite(name, tw=None, th=None):
@@ -88,13 +130,18 @@ def draw_frame(img, fr):
     wave = fr['wave']
     attack = fr['attackWave']
     odd = (wave % 2) == 1
+    # painel escuro atras do HUD
+    panel = Image.new('RGBA', (W, 220), (0, 0, 0, 0))
+    ImageDraw.Draw(panel).rounded_rectangle([18, 34, W - 18, 206], radius=28, fill=(8, 6, 24, 140))
+    img.alpha_composite(panel.filter(ImageFilter.GaussianBlur(2)), (0, 0))
     # --- topo: wordmark / score / onda
     f_title = font(FM, 40)
     t = Image.new('RGBA', (W, 90), (0, 0, 0, 0))
     td = ImageDraw.Draw(t)
     tracked(td, W / 2, 8, 'M E G A M A N I A', f_title, (125, 249, 255, 255))
-    img.paste(Image.new('RGB', (W, 90), (30, 140, 200)), (0, 0), t.split()[3].point(lambda v: v // 3))
-    img.paste(t, (0, 0), t)
+    img.alpha_composite(t.filter(ImageFilter.GaussianBlur(9)))
+    img.alpha_composite(t.filter(ImageFilter.GaussianBlur(3)))
+    img.alpha_composite(t)
     d = ImageDraw.Draw(img)
     f_small = font(FB, 22)
     f_score = font(FB, 86)
@@ -130,7 +177,10 @@ def draw_frame(img, fr):
                  e['x'], e['y'], 10 * S, (FRAME_H[sid][k] + 2) * S)
 
     # nave
-    blit(sprite('ship.png', 10 * PX, 24 * PX), fr['playerX'], 144, 10 * S, 24 * S)
+    sh = sprite('ship.png', 10 * PX, 24 * PX)
+    sw, shh = 15 * S, 36 * S
+    img.alpha_composite(sh.resize((int(sw), int(shh)), Image.LANCZOS),
+                        (int(ax + (fr['playerX'] - 3.5) * S), int(ay + (139.5) * S)))
 
     # misseis
     if fr.get('missile'):
