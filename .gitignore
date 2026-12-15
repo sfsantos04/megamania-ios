@@ -1,0 +1,13 @@
+build/
+out/
+check/
+buildsim/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+Info.plist
+.DS_Store
+__pycache__/
+*.pyc
+!docs/**/*.png
+!Assets/**/*.png

@@ -1,0 +1,560 @@
+import SpriteKit
+import UIKit
+
+/// Cena do jogo: desenha o campo TIA 160x192 com sprites neon (arte do ROM) e
+/// roda o nucleo C (core/mm.c) a 60 Hz fixos.
+final class GameScene: SKScene {
+
+    static let shared: GameScene = {
+        let s = GameScene(size: CGSize(width: 393, height: 852))
+        s.scaleMode = .resizeFill
+        return s
+    }()
+
+    // estados do nucleo (core/mm.h: MM_PLAYING, MM_DYING, MM_GAMEOVER, MM_WAVE_INTRO)
+    private let stPlaying: UInt8 = 0
+    private let stDying: UInt8 = 1
+    private let stGameOver: UInt8 = 2
+    private let stIntro: UInt8 = 3
+
+    private let names = ["HAMBURGERS", "COOKIES", "BUGS", "RADIAL TIRES", "DIAMONDS",
+                         "STEAM IRONS", "BOW TIES", "SPACE DICE"]
+    private let colors: [UIColor] = [
+        UIColor(red: 1.00, green: 0.75, blue: 0.24, alpha: 1),
+        UIColor(red: 0.24, green: 0.78, blue: 1.00, alpha: 1),
+        UIColor(red: 0.59, green: 0.94, blue: 0.16, alpha: 1),
+        UIColor(red: 1.00, green: 0.35, blue: 0.86, alpha: 1),
+        UIColor(red: 0.67, green: 0.47, blue: 1.00, alpha: 1),
+        UIColor(red: 0.43, green: 0.67, blue: 1.00, alpha: 1),
+        UIColor(red: 1.00, green: 0.43, blue: 0.43, alpha: 1),
+        UIColor(red: 1.00, green: 0.82, blue: 0.35, alpha: 1),
+    ]
+    // rows do frame 0 de cada inimigo e chunks visiveis nas ondas impares (do ROM)
+    private let oddChunks: [[Int]] = [[0, 1, 2], [1, 2, -1], [0, 1, 2], [1, 2, 3],
+                                      [0, 1, 2], [1, 2, -1], [0, 1, 2], [0, 1, 2]]
+    private let maxEnemies = 18
+    private let playerMin = 24
+    private let playerMax = 132
+    private let energyMax = 83.0
+
+    private var game = MmGame()
+    private var didStart = false
+    private var built = false
+
+    // layout
+    private var S: CGFloat = 2.45
+    private var fieldTopY: CGFloat = 0
+    private var fieldBottomY: CGFloat = 0
+    private var barRect = CGRect.zero
+
+    // input
+    private var touchX: CGFloat = 80
+    private var touching = false
+    private var touchIdle: TimeInterval = 0
+    private var attract = true
+
+    private var lastTime: TimeInterval = 0
+    private var acc: TimeInterval = 0
+
+    // nodes
+    private let bgNode = SKSpriteNode()
+    private let world = SKNode()
+    private let titleLabel = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private let scoreCaption = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let scoreLabel = SKLabelNode(fontNamed: "AvenirNext-Bold")
+    private let waveLabel = SKLabelNode(fontNamed: "AvenirNext-Bold")
+    private let waveNameLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let energyCaption = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let hintLabel = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let introBig = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private let introSub = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+    private let overBig = SKLabelNode(fontNamed: "AvenirNext-Heavy")
+    private let overSub = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
+
+    private var enemyNodes: [SKSpriteNode] = []
+    private var shipNode = SKSpriteNode(texture: SKTexture(imageNamed: "Ship"))
+    private var livesNodes: [SKSpriteNode] = []
+    private var barBG = SKShapeNode()
+    private var barFill = SKShapeNode()
+    private var barCap = SKShapeNode()
+    private var missileNode = SKShapeNode()
+    private var emNodes: [SKShapeNode] = []
+    private var flashNode = SKSpriteNode(color: .white, size: CGSize(width: 10, height: 10))
+
+    // MARK: - setup
+
+    override func didMove(to view: SKView) {
+        view.isMultipleTouchEnabled = false
+        buildIfNeeded()
+        if !didStart {
+            didStart = true
+            mm_init(&game)
+        }
+    }
+
+    override func didChangeSize(_ oldSize: CGSize) {
+        if built && size.width > 0 && size.height > 0 {
+            layout()
+            refreshBackground()
+        }
+    }
+
+    override func update(_ currentTime: TimeInterval) {
+        buildIfNeeded()
+        if lastTime == 0 { lastTime = currentTime }
+        var dt = currentTime - lastTime
+        lastTime = currentTime
+        if dt < 0 { dt = 0 }
+        if dt > 0.25 { dt = 0.25 }
+        acc += dt
+        let step = 1.0 / 60.0
+        var guardCount = 0
+        while acc >= step && guardCount < 5 {
+            acc -= step
+            stepGame()
+            guardCount += 1
+        }
+        render()
+    }
+
+    private func buildIfNeeded() {
+        if built { return }
+        built = true
+        removeAllChildren()
+        backgroundColor = SKColor(red: 0.02, green: 0.01, blue: 0.06, alpha: 1)
+        bgNode.zPosition = -10
+        addChild(bgNode)
+        addChild(world)
+        layout()
+        refreshBackground()
+    }
+
+    private func refreshBackground() {
+        bgNode.texture = makeBackgroundTexture()
+        bgNode.size = size
+        bgNode.position = CGPoint(x: size.width / 2, y: size.height / 2)
+    }
+
+    private func makeBackgroundTexture() -> SKTexture {
+        let sz = size
+        let renderer = UIGraphicsImageRenderer(size: sz)
+        let img = renderer.image { ctx in
+            let cg = ctx.cgContext
+            let c0 = UIColor(red: 0.031, green: 0.016, blue: 0.086, alpha: 1).cgColor
+            let c1 = UIColor(red: 0.075, green: 0.035, blue: 0.180, alpha: 1).cgColor
+            if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                     colors: [c0, c1] as CFArray, locations: [0, 1]) {
+                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0),
+                                      end: CGPoint(x: 0, y: sz.height), options: [])
+            }
+            // brilho central
+            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                               colors: [UIColor(red: 0.20, green: 0.11, blue: 0.44, alpha: 0.55).cgColor,
+                                        UIColor(red: 0.20, green: 0.11, blue: 0.44, alpha: 0.0).cgColor] as CFArray,
+                               locations: [0, 1])
+            if let g2 = g {
+                let c = CGPoint(x: sz.width * 0.5, y: sz.height * 0.52)
+                cg.drawRadialGradient(g2, startCenter: c, startRadius: 0,
+                                      endCenter: c, endRadius: sz.width * 0.95, options: [])
+            }
+            var seed: UInt64 = 987654321
+            for _ in 0..<190 {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let fx = CGFloat((seed >> 33) % 1000) / 1000.0
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let fy = CGFloat((seed >> 33) % 1000) / 1000.0
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let fa = CGFloat((seed >> 33) % 1000) / 1000.0
+                cg.setFillColor(UIColor(white: 1.0, alpha: 0.08 + fa * 0.35).cgColor)
+                cg.fillEllipse(in: CGRect(x: fx * sz.width, y: fy * sz.height, width: 1.4, height: 1.4))
+            }
+        }
+        return SKTexture(image: img)
+    }
+
+    private func layout() {
+        S = size.width / 160.0
+        let fieldH = 192.0 * S
+        let leftover = max(0, size.height - fieldH)
+        let topBand = leftover * 0.46
+        fieldTopY = size.height - topBand
+        fieldBottomY = fieldTopY - fieldH
+
+        world.removeAllChildren()
+        enemyNodes.removeAll()
+        livesNodes.removeAll()
+        emNodes.removeAll()
+
+        let top = fieldTopY
+        titleLabel.text = "M E G A M A N I A"
+        titleLabel.fontSize = max(15, size.width * 0.048)
+        titleLabel.fontColor = UIColor(red: 0.49, green: 0.98, blue: 1.0, alpha: 1)
+        titleLabel.horizontalAlignmentMode = .center
+        titleLabel.position = CGPoint(x: size.width / 2, y: top + topBand - 22)
+        world.addChild(titleLabel)
+
+        scoreCaption.text = "S C O R E"
+        scoreCaption.fontSize = max(10, size.width * 0.026)
+        scoreCaption.fontColor = UIColor(red: 0.47, green: 0.41, blue: 0.75, alpha: 1)
+        scoreCaption.horizontalAlignmentMode = .left
+        scoreCaption.position = CGPoint(x: 22, y: top + topBand - 62)
+        world.addChild(scoreCaption)
+
+        scoreLabel.text = "000000"
+        scoreLabel.fontSize = max(30, size.width * 0.098)
+        scoreLabel.fontColor = UIColor(white: 0.94, alpha: 1)
+        scoreLabel.horizontalAlignmentMode = .left
+        scoreLabel.verticalAlignmentMode = .center
+        scoreLabel.position = CGPoint(x: 20, y: top + topBand - 96)
+        world.addChild(scoreLabel)
+
+        waveLabel.text = "WAVE 01"
+        waveLabel.fontSize = max(18, size.width * 0.05)
+        waveLabel.fontColor = UIColor(white: 0.94, alpha: 1)
+        waveLabel.horizontalAlignmentMode = .right
+        waveLabel.position = CGPoint(x: size.width - 22, y: top + topBand - 58)
+        world.addChild(waveLabel)
+
+        waveNameLabel.text = "HAMBURGERS"
+        waveNameLabel.fontSize = max(11, size.width * 0.028)
+        waveNameLabel.fontColor = colors[0]
+        waveNameLabel.horizontalAlignmentMode = .right
+        waveNameLabel.position = CGPoint(x: size.width - 22, y: top + topBand - 84)
+        world.addChild(waveNameLabel)
+
+        // energia
+        let by = fieldBottomY - max(46, leftover * 0.13)
+        energyCaption.text = "E N E R G Y"
+        energyCaption.fontSize = max(11, size.width * 0.03)
+        energyCaption.fontColor = UIColor(red: 0.59, green: 0.53, blue: 0.86, alpha: 1)
+        energyCaption.horizontalAlignmentMode = .left
+        energyCaption.position = CGPoint(x: 22, y: by)
+        world.addChild(energyCaption)
+
+        let bx0 = 22 + energyCaption.frame.width + 14
+        let bx1 = size.width - 22
+        barRect = CGRect(x: bx0, y: by - 2, width: bx1 - bx0, height: max(14, size.width * 0.05))
+        barBG = SKShapeNode(rect: barRect, cornerRadius: barRect.height / 2)
+        barBG.fillColor = SKColor(red: 0.10, green: 0.06, blue: 0.19, alpha: 1)
+        barBG.strokeColor = .clear
+        world.addChild(barBG)
+        barFill = SKShapeNode(rect: CGRect(x: barRect.minX + 2, y: barRect.minY + 2, width: 1, height: barRect.height - 4),
+                              cornerRadius: barRect.height / 2)
+        barFill.fillColor = SKColor(red: 1.0, green: 0.78, blue: 0.24, alpha: 1)
+        barFill.strokeColor = .clear
+        barFill.glowWidth = 0
+        world.addChild(barFill)
+        barCap = SKShapeNode(rect: CGRect(x: 0, y: 0, width: barRect.height * 0.9, height: barRect.height - 4), cornerRadius: 3)
+        barCap.fillColor = SKColor(red: 1.0, green: 0.24, blue: 0.24, alpha: 1)
+        barCap.strokeColor = .clear
+        world.addChild(barCap)
+
+        // vidas
+        for i in 0..<6 {
+            let n = SKSpriteNode(texture: SKTexture(imageNamed: "Ship"))
+            n.size = CGSize(width: 10 * S * 0.86, height: 24 * S * 0.72)
+            n.anchorPoint = CGPoint(x: 0.5, y: 1)
+            n.position = CGPoint(x: 22 + 10 * S * 0.86 * 0.5 + CGFloat(i) * 10 * S * 0.9,
+                                 y: by - barRect.height * 0.5 - 10)
+            n.alpha = 0
+            world.addChild(n)
+            livesNodes.append(n)
+        }
+
+        hintLabel.text = "A R R A S T E   P A R A   M O V E R"
+        hintLabel.fontSize = max(9, size.width * 0.023)
+        hintLabel.fontColor = UIColor(red: 0.43, green: 0.38, blue: 0.67, alpha: 1)
+        hintLabel.horizontalAlignmentMode = .right
+        hintLabel.position = CGPoint(x: size.width - 22, y: by - barRect.height * 0.5 - 22)
+        world.addChild(hintLabel)
+
+        // inimigos
+        for _ in 0..<maxEnemies {
+            let n = SKSpriteNode(texture: SKTexture(imageNamed: "Sprite_0_0"))
+            n.anchorPoint = CGPoint(x: 0, y: 1)
+            n.alpha = 0
+            world.addChild(n)
+            enemyNodes.append(n)
+        }
+        // nave
+        shipNode.anchorPoint = CGPoint(x: 0, y: 1)
+        shipNode.size = CGSize(width: 10 * S, height: 24 * S)
+        world.addChild(shipNode)
+        // misseis
+        missileNode = SKShapeNode(rectOf: CGSize(width: max(2.5, 1.6 * S), height: 6 * S), cornerRadius: S)
+        missileNode.fillColor = UIColor(red: 0.9, green: 1.0, blue: 1.0, alpha: 1)
+        missileNode.strokeColor = UIColor(red: 0.75, green: 0.97, blue: 1.0, alpha: 1)
+        missileNode.lineWidth = 1
+        missileNode.glowWidth = 3
+        missileNode.alpha = 0
+        world.addChild(missileNode)
+        for _ in 0..<2 {
+            let n = SKShapeNode(rectOf: CGSize(width: max(2.5, 1.6 * S), height: 6 * S), cornerRadius: S)
+            n.fillColor = UIColor(red: 1.0, green: 0.3, blue: 0.3, alpha: 1)
+            n.strokeColor = UIColor(red: 1.0, green: 0.45, blue: 0.45, alpha: 1)
+            n.lineWidth = 1
+            n.glowWidth = 3
+            n.alpha = 0
+            world.addChild(n)
+            emNodes.append(n)
+        }
+        // overlays
+        let mid = CGPoint(x: size.width / 2, y: fieldBottomY + fieldH * 0.56)
+        introBig.text = "WAVE 01"
+        introBig.fontSize = max(28, size.width * 0.088)
+        introBig.fontColor = .white
+        introBig.horizontalAlignmentMode = .center
+        introBig.position = mid
+        introBig.alpha = 0
+        world.addChild(introBig)
+        introSub.text = "HAMBURGERS"
+        introSub.fontSize = max(12, size.width * 0.034)
+        introSub.fontColor = colors[0]
+        introSub.horizontalAlignmentMode = .center
+        introSub.position = CGPoint(x: mid.x, y: mid.y - size.width * 0.075)
+        introSub.alpha = 0
+        world.addChild(introSub)
+
+        overBig.text = "GAME OVER"
+        overBig.fontSize = max(28, size.width * 0.085)
+        overBig.fontColor = UIColor(red: 1.0, green: 0.45, blue: 0.5, alpha: 1)
+        overBig.horizontalAlignmentMode = .center
+        overBig.position = mid
+        overBig.alpha = 0
+        world.addChild(overBig)
+        overSub.text = "TOQUE PARA JOGAR DE NOVO"
+        overSub.fontSize = max(11, size.width * 0.028)
+        overSub.fontColor = UIColor(white: 0.8, alpha: 1)
+        overSub.horizontalAlignmentMode = .center
+        overSub.position = CGPoint(x: mid.x, y: mid.y - size.width * 0.075)
+        overSub.alpha = 0
+        world.addChild(overSub)
+
+        flashNode.alpha = 0
+        flashNode.anchorPoint = CGPoint(x: 0, y: 1)
+        flashNode.position = CGPoint(x: 0, y: size.height)
+        flashNode.size = size
+        world.addChild(flashNode)
+    }
+
+    // MARK: - loop
+
+    private func stepGame() {
+        if game.state == stGameOver {
+            return
+        }
+        var tx: Int16 = game.playerX
+        var firing: UInt8 = 0
+        if attract {
+            tx = autopilotTarget()
+            firing = 1
+        } else if touching {
+            let clamped = min(CGFloat(playerMax), max(CGFloat(playerMin), touchX))
+            tx = Int16(clamped)
+            firing = 1
+        }
+        if touching {
+            touchIdle = 0
+        } else {
+            touchIdle += 1.0 / 60.0
+            if !attract && touchIdle > 4.0 && game.state == stPlaying {
+                attract = true
+            }
+        }
+        mm_update(&game, tx, firing)
+    }
+
+    private func autopilotTarget() -> Int16 {
+        var bestX: Int16 = game.playerX
+        var bestY: Int16 = -1
+        for e in snapshot() {
+            if e.y > bestY { bestY = e.y; bestX = e.x }
+        }
+        var t = Int(bestX) + 4
+        if t < playerMin { t = playerMin }
+        if t > playerMax { t = playerMax }
+        return Int16(t)
+    }
+
+    private func snapshot() -> [MmEnemy] {
+        var out: [MmEnemy] = []
+        withUnsafeBytes(of: &game.enemies) { raw in
+            let buf = raw.bindMemory(to: MmEnemy.self)
+            for i in 0..<maxEnemies {
+                let e = buf[i]
+                if e.alive != 0 { out.append(e) }
+            }
+        }
+        return out
+    }
+
+    private func fx(_ tx: CGFloat, _ ty: CGFloat) -> CGPoint {
+        // (tx, ty) em unidades TIA (y para baixo, origem no topo-esquerda do campo)
+        return CGPoint(x: tx * S, y: fieldTopY - ty * S)
+    }
+
+    private func render() {
+        let alive = snapshot()
+        let odd = (game.wave % 2) == 1
+        let id = Int(game.attackWave)
+        let wave = Int(game.wave)
+
+        for i in 0..<maxEnemies {
+            let n = enemyNodes[i]
+            if i >= alive.count {
+                n.alpha = 0
+                continue
+            }
+            let e = alive[i]
+            let eid = Int(e.id)
+            let eframes = max(1, Int(mm_sprite_frames(e.id)))
+            let eframe = Int(game.animFrame) % eframes
+            if odd && (wave % 2) == 1 {
+                let chunks = oddChunks[eid]
+                let chunk = chunks[min(2, Int(e.row))]
+                if chunk < 0 { n.alpha = 0; continue }
+                n.texture = SKTexture(imageNamed: "Chunk_\(eid)_\(eframe)_\(chunk)")
+                n.size = CGSize(width: 10 * S, height: 6 * S)
+            } else {
+                let rows = Int(mm_sprite_rows(e.id, UInt8(eframe)))
+                n.texture = SKTexture(imageNamed: "Sprite_\(eid)_\(eframe)")
+                n.size = CGSize(width: 10 * S, height: CGFloat(rows + 2) * S)
+            }
+            n.anchorPoint = CGPoint(x: 0, y: 1)
+            n.position = fx(CGFloat(e.x) - 1, CGFloat(e.y) - 1)
+            n.alpha = 1
+        }
+
+        shipNode.position = fx(CGFloat(game.playerX) - 1, 143)
+        shipNode.alpha = (game.state == stGameOver) ? 0.25 : 1
+
+        if game.missileOn != 0 {
+            missileNode.alpha = 1
+            missileNode.position = fx(CGFloat(game.missileX) + 1, CGFloat(game.missileY) + 3)
+        } else {
+            missileNode.alpha = 0
+        }
+        let emOn = [game.emOn.0, game.emOn.1]
+        let emX = [game.emX.0, game.emX.1]
+        let emY = [game.emY.0, game.emY.1]
+        for i in 0..<2 {
+            let n = emNodes[i]
+            if emOn[i] != 0 {
+                n.alpha = 1
+                n.position = fx(CGFloat(emX[i]) + 1, CGFloat(emY[i]) + 3)
+            } else {
+                n.alpha = 0
+            }
+        }
+
+        scoreLabel.text = String(format: "%06d", Int(game.score))
+        waveLabel.text = String(format: "WAVE %02d", wave + 1)
+        waveNameLabel.text = names[max(0, min(7, id))]
+        waveNameLabel.fontColor = colors[max(0, min(7, id))]
+
+        let frac = CGFloat(min(Double(energyMax), max(0, Double(game.energy)))) / CGFloat(energyMax)
+        let fillW = max(0, (barRect.width - 4) * frac)
+        if fillW > 6 {
+            barFill.path = CGPath(roundedRect: CGRect(x: barRect.minX + 2, y: barRect.minY + 2,
+                                                      width: fillW, height: barRect.height - 4),
+                                  cornerWidth: barRect.height / 2 - 2, cornerHeight: barRect.height / 2 - 2,
+                                  transform: nil)
+            barFill.alpha = 1
+            barCap.alpha = 1
+            barCap.position = CGPoint(x: barRect.minX + 2 + fillW - barRect.height * 0.9, y: barRect.minY + 2)
+        } else {
+            barFill.alpha = 0
+            barCap.alpha = 0
+        }
+
+        for (i, n) in livesNodes.enumerated() {
+            n.alpha = i < Int(game.lives) ? 1 : 0
+        }
+
+        let intro = game.state == stIntro
+        introBig.alpha = intro ? 1 : 0
+        introSub.alpha = intro ? 1 : 0
+        if intro {
+            introBig.text = String(format: "WAVE %02d", wave + 1)
+            introSub.text = names[max(0, min(7, id))]
+            introSub.fontColor = colors[max(0, min(7, id))]
+        }
+        let over = game.state == stGameOver
+        overBig.alpha = over ? 1 : 0
+        overSub.alpha = over ? 1 : 0
+
+        if game.lastEvent & 1 != 0 {
+            spark(at: fx(CGFloat(game.lastKillX), CGFloat(game.lastKillY)), id: Int(game.lastKillId))
+        }
+        if game.lastEvent & 2 != 0 {
+            flashNode.removeAllActions()
+            flashNode.alpha = 0.55
+            flashNode.run(SKAction.fadeOut(withDuration: 0.35))
+        }
+    }
+
+    private func spark(at p: CGPoint, id: Int) {
+        let col = colors[max(0, min(7, id))]
+        let ring = SKShapeNode(circleOfRadius: 6)
+        ring.strokeColor = col
+        ring.fillColor = .clear
+        ring.lineWidth = 2.5
+        ring.position = p
+        ring.glowWidth = 3
+        world.addChild(ring)
+        ring.run(SKAction.group([
+            SKAction.scale(to: 4.2, duration: 0.32),
+            SKAction.fadeOut(withDuration: 0.32)
+        ]), completion: { ring.removeFromParent() })
+
+        for k in 0..<6 {
+            let a = CGFloat(k) * (2 * CGFloat.pi / 6) + CGFloat.random(in: 0...0.5)
+            let dot = SKShapeNode(circleOfRadius: 2.2)
+            dot.fillColor = col
+            dot.strokeColor = .clear
+            dot.glowWidth = 2
+            dot.position = p
+            world.addChild(dot)
+            dot.run(SKAction.sequence([
+                SKAction.group([
+                    SKAction.move(by: CGVector(dx: cos(a) * 34 * S, dy: sin(a) * 34 * S), duration: 0.34),
+                    SKAction.fadeOut(withDuration: 0.34)
+                ]),
+                SKAction.removeFromParent()
+            ]))
+        }
+    }
+
+    // MARK: - input
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        handle(touches)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        handle(touches)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touching = false
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touching = false
+    }
+
+    private func handle(_ touches: Set<UITouch>) {
+        guard let t = touches.first else { return }
+        let p = t.location(in: self)
+        if game.state == stGameOver {
+            mm_init(&game)
+            attract = true
+            touching = false
+            return
+        }
+        touching = true
+        attract = false
+        touchIdle = 0
+        touchX = min(size.width, max(0, p.x)) / S
+    }
+}

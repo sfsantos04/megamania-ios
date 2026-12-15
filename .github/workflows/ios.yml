@@ -1,0 +1,153 @@
+name: ios
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  core:
+    name: nucleo C (testes no Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: compila e roda os testes do nucleo
+        shell: bash
+        run: |
+          set -o pipefail
+          gcc --version | head -1
+          gcc -std=c99 -Wall -Wextra -Werror -O2 -o mm_test core/mm.c core/mm_test.c
+          ./mm_test
+
+      - name: valida scripts de arte (tabelas do ROM -> sprites)
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 -m py_compile tools/extract_tables.py scripts/make_sprites.py scripts/render_preview.py scripts/make_app_icon.py
+          python3 tools/extract_tables.py > /dev/null
+          test -f tools/sprites.json
+          python3 -c "import json; d=json.load(open('tools/sprites.json')); assert len(d['sprites'])==8; print('sprites do ROM:', {k: len(v) for k,v in d['sprites'].items()})"
+
+      - name: relata a falha numa issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh issue create --repo "${{ github.repository }}" \
+            --title "CI: nucleo nao passou (run ${{ github.run_number }})" \
+            --body "Veja os passos do run ${{ github.run_number }}: o job core falhou antes do build iOS." || true
+
+  ipa:
+    name: IPA + capturas no simulador
+    needs: core
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: toolchain
+        run: |
+          xcodebuild -version
+          sw_vers
+          xcrun simctl list runtimes | head -5
+
+      - name: xcodegen
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          ls -la Megamania.xcodeproj
+
+      - name: compila para device (sem assinatura)
+        run: |
+          set -o pipefail
+          xcodebuild -project Megamania.xcodeproj -scheme Megamania \
+            -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build.log | tail -40
+
+      - name: empacota o ipa
+        run: |
+          set -e
+          APP=build/Build/Products/Release-iphoneos/Megamania.app
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out && zip -qry "../MegaMania-1.0.0-unsigned.ipa" Payload && cd ..
+          shasum -a 256 MegaMania-1.0.0-unsigned.ipa | tee MegaMania-1.0.0-unsigned.ipa.sha256
+          unzip -l MegaMania-1.0.0-unsigned.ipa | tail -5
+
+      - name: compila para o simulador
+        run: |
+          set -o pipefail
+          xcodebuild -project Megamania.xcodeproj -scheme Megamania \
+            -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath buildsim \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee buildsim.log | tail -20
+
+      - name: captura no simulador
+        run: |
+          set -e
+          DEV=$(xcrun simctl list devices available | grep -m1 -E "iPhone (16|17)" | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          echo "device=$DEV"
+          test -n "$DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" buildsim/Build/Products/Release-iphonesimulator/Megamania.app
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          mkdir -p docs/sim
+          xcrun simctl launch "$DEV" br.sfsantos.megamania
+          sleep 4
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-1.png
+          sleep 5
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-2.png
+          sleep 5
+          xcrun simctl io "$DEV" screenshot docs/sim/shot-3.png
+          ls -la docs/sim
+
+      - name: publica ipa e capturas
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-${{ github.run_number }}" \
+            MegaMania-1.0.0-unsigned.ipa MegaMania-1.0.0-unsigned.ipa.sha256 \
+            docs/sim/shot-1.png docs/sim/shot-2.png docs/sim/shot-3.png \
+            --title "MegaMania iOS 1.0.0 (run ${{ github.run_number }})" \
+            --notes "IPA sem assinatura (instale com Sideloadly/SideStore/ESign) e capturas do simulador iOS."
+
+      - name: comita as capturas em docs/sim
+        if: success()
+        run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add -f docs/sim/*.png
+          git diff --cached --quiet || git commit -m "ci: capturas do simulador (run ${{ github.run_number }})"
+          git pull --rebase --autostash || true
+          git push || true
+
+      - name: relata a falha numa issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo '```'
+            tail -c 20000 build.log 2>/dev/null || echo "sem build.log"
+            echo '--- simulador ---'
+            tail -c 20000 buildsim.log 2>/dev/null || echo "sem buildsim.log"
+            echo '```'
+          } > corpo.md
+          gh issue create --repo "${{ github.repository }}" \
+            --title "CI: build/captura falhou (run ${{ github.run_number }})" \
+            --body-file corpo.md || true
