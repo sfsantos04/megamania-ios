@@ -16,6 +16,8 @@ targets:
         excludes: ["mm_test.c", "mm_cli.c"]
       - path: Assets
         buildPhase: resources
+      - path: Audio
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.sfsantos.megamania

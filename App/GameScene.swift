@@ -1,5 +1,6 @@
 import SpriteKit
 import UIKit
+import AVFoundation
 
 /// Cena do jogo: desenha o campo TIA 160x192 com sprites neon (arte do ROM) e
 /// roda o nucleo C (core/mm.c) a 60 Hz fixos.
@@ -80,6 +81,11 @@ final class GameScene: SKScene {
     private var missileNode = SKShapeNode()
     private var emNodes: [SKShapeNode] = []
     private var flashNode = SKSpriteNode(color: .white, size: CGSize(width: 10, height: 10))
+    private var titlePanel = SKShapeNode()
+    private var barFrame = SKShapeNode()
+    private var flameA = SKShapeNode()
+    private var flameB = SKShapeNode()
+    private var lastState: UInt8 = 255
 
     // MARK: - setup
 
@@ -172,6 +178,21 @@ final class GameScene: SKScene {
         return SKTexture(image: img)
     }
 
+    private func chamferPath(_ r: CGRect, _ c: CGFloat) -> CGPath {
+        let p = CGMutablePath()
+        let k = min(c, min(r.width, r.height) / 2)
+        p.move(to: CGPoint(x: r.minX + k, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - k, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + k))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - k))
+        p.addLine(to: CGPoint(x: r.maxX - k, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + k, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - k))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + k))
+        p.closeSubpath()
+        return p
+    }
+
     private func layout() {
         S = size.width / 160.0
         let fieldH = 192.0 * S
@@ -192,6 +213,18 @@ final class GameScene: SKScene {
         titleLabel.fontColor = UIColor(red: 0.49, green: 0.98, blue: 1.0, alpha: 1)
         titleLabel.horizontalAlignmentMode = .center
         titleLabel.position = CGPoint(x: size.width / 2, y: top + topBand - 22)
+        titlePanel.removeFromParent()
+        let tw = max(190, size.width * 0.62)
+        let th = max(30, size.width * 0.105)
+        let prect = CGRect(x: size.width / 2 - tw / 2, y: titleLabel.position.y - th * 0.36,
+                           width: tw, height: th)
+        titlePanel = SKShapeNode(path: chamferPath(prect, th * 0.42))
+        titlePanel.fillColor = SKColor(red: 0.03, green: 0.09, blue: 0.16, alpha: 0.72)
+        titlePanel.strokeColor = SKColor(red: 0.36, green: 0.88, blue: 1.0, alpha: 0.95)
+        titlePanel.lineWidth = 1.6
+        titlePanel.glowWidth = 4
+        titlePanel.zPosition = -1
+        world.addChild(titlePanel)
         world.addChild(titleLabel)
 
         scoreCaption.text = "S C O R E"
@@ -245,6 +278,12 @@ final class GameScene: SKScene {
         barFill.strokeColor = .clear
         barFill.glowWidth = 0
         world.addChild(barFill)
+        barFrame = SKShapeNode(path: chamferPath(barRect.insetBy(dx: -4, dy: -4), barRect.height * 0.62))
+        barFrame.fillColor = .clear
+        barFrame.strokeColor = SKColor(red: 0.36, green: 0.86, blue: 1.0, alpha: 0.85)
+        barFrame.lineWidth = 1.5
+        barFrame.glowWidth = 3
+        world.addChild(barFrame)
         barCap = SKShapeNode(rect: CGRect(x: 0, y: 0, width: barRect.height * 0.9, height: barRect.height - 4), cornerRadius: 3)
         barCap.fillColor = SKColor(red: 1.0, green: 0.24, blue: 0.24, alpha: 1)
         barCap.strokeColor = .clear
@@ -331,6 +370,20 @@ final class GameScene: SKScene {
         overSub.alpha = 0
         world.addChild(overSub)
 
+        for f in [flameA, flameB] {
+            f.removeFromParent()
+            f.path = CGPath(ellipseIn: CGRect(x: -1.7 * S, y: -4.2 * S, width: 3.4 * S, height: 8.4 * S), transform: nil)
+            f.fillColor = SKColor(red: 0.55, green: 0.86, blue: 1.0, alpha: 0.95)
+            f.strokeColor = SKColor(red: 0.72, green: 0.95, blue: 1.0, alpha: 0.9)
+            f.lineWidth = 0.6
+            f.glowWidth = 5
+            f.blendMode = .add
+            f.run(SKAction.repeatForever(SKAction.sequence([
+                SKAction.scaleY(to: 1.25, duration: 0.07),
+                SKAction.scaleY(to: 0.75, duration: 0.09)
+            ])))
+            world.addChild(f)
+        }
         flashNode.alpha = 0
         flashNode.anchorPoint = CGPoint(x: 0, y: 1)
         flashNode.position = CGPoint(x: 0, y: size.height)
@@ -428,6 +481,11 @@ final class GameScene: SKScene {
 
         shipNode.position = fx(CGFloat(game.playerX) - 2, 140)
         shipNode.alpha = (game.state == stGameOver) ? 0.25 : 1
+        let flameOn: CGFloat = (game.state == stGameOver || game.state == stIntro) ? 0 : 1
+        flameA.position = fx(CGFloat(game.playerX) + 2.4, 156.2)
+        flameB.position = fx(CGFloat(game.playerX) + 5.2, 156.2)
+        flameA.alpha = flameOn
+        flameB.alpha = flameOn
 
         if game.missileOn != 0 {
             missileNode.alpha = 1
@@ -486,12 +544,27 @@ final class GameScene: SKScene {
 
         if game.lastEvent & 1 != 0 {
             spark(at: fx(CGFloat(game.lastKillX), CGFloat(game.lastKillY)), id: Int(game.lastKillId))
+            Sfx.shared.play("kill", volume: 0.85)
+        }
+        if game.lastEvent & 8 != 0 {
+            Sfx.shared.play("fire", volume: 0.5)
+        }
+        if game.lastEvent & 4 != 0 {
+            Sfx.shared.play("bonus", volume: 0.7)
         }
         if game.lastEvent & 2 != 0 {
             flashNode.removeAllActions()
             flashNode.alpha = 0.55
             flashNode.run(SKAction.fadeOut(withDuration: 0.35))
+            Sfx.shared.play("death", volume: 0.9)
         }
+        if game.lastEvent & 32 != 0 {
+            Sfx.shared.play("wave_start", volume: 0.7)
+        }
+        if game.state == stIntro && lastState != stIntro && lastState != 255 {
+            Sfx.shared.play("wave_start", volume: 0.6)
+        }
+        lastState = game.state
     }
 
     private func spark(at p: CGPoint, id: Int) {
@@ -508,6 +581,33 @@ final class GameScene: SKScene {
             SKAction.fadeOut(withDuration: 0.32)
         ]), completion: { ring.removeFromParent() })
 
+        let core = SKShapeNode(circleOfRadius: 4.5)
+        core.fillColor = UIColor(white: 1.0, alpha: 0.95)
+        core.strokeColor = .clear
+        core.glowWidth = 8
+        core.position = p
+        world.addChild(core)
+        core.run(SKAction.sequence([SKAction.scale(to: 2.4, duration: 0.10), SKAction.fadeOut(withDuration: 0.12),
+                                    SKAction.removeFromParent()]))
+        for k in 0..<7 {
+            let a = CGFloat(k) * (2 * CGFloat.pi / 7) + CGFloat.random(in: 0...0.6)
+            let shard = SKShapeNode(rectOf: CGSize(width: 4.0 * S, height: 2.4 * S), cornerRadius: 1)
+            shard.fillColor = k % 2 == 0 ? col : UIColor(white: 0.92, alpha: 1)
+            shard.strokeColor = .clear
+            shard.glowWidth = 1.5
+            shard.position = p
+            shard.zRotation = a
+            world.addChild(shard)
+            shard.run(SKAction.sequence([
+                SKAction.group([
+                    SKAction.move(by: CGVector(dx: cos(a) * CGFloat.random(in: 30...60) * S,
+                                               dy: sin(a) * CGFloat.random(in: 30...60) * S), duration: 0.42),
+                    SKAction.rotate(byAngle: CGFloat.random(in: -6...6), duration: 0.42),
+                    SKAction.fadeOut(withDuration: 0.42)
+                ]),
+                SKAction.removeFromParent()
+            ]))
+        }
         for k in 0..<6 {
             let a = CGFloat(k) * (2 * CGFloat.pi / 6) + CGFloat.random(in: 0...0.5)
             let dot = SKShapeNode(circleOfRadius: 2.2)
