@@ -1,5 +1,6 @@
 import re, json, sys
-SRC = '/opt/data/megamania-ios/ref/megamania.asm'
+import os
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'ref', 'megamania.asm')
 lines = open(SRC, 'rb').read().decode('latin-1').split('\n')
 
 # strip comments, keep label lines and data lines
