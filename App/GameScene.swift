@@ -176,7 +176,7 @@ final class GameScene: SKScene {
         S = size.width / 160.0
         let fieldH = 192.0 * S
         let leftover = max(0, size.height - fieldH)
-        let topBand = leftover * 0.46
+        let topBand = leftover * 0.52
         fieldTopY = size.height - topBand
         fieldBottomY = fieldTopY - fieldH
 
@@ -185,7 +185,8 @@ final class GameScene: SKScene {
         livesNodes.removeAll()
         emNodes.removeAll()
 
-        let top = fieldTopY
+        let topInset = size.height * 0.052          // Dynamic Island / notch
+        let top = fieldTopY - topInset
         titleLabel.text = "M E G A M A N I A"
         titleLabel.fontSize = max(15, size.width * 0.048)
         titleLabel.fontColor = UIColor(red: 0.49, green: 0.98, blue: 1.0, alpha: 1)
