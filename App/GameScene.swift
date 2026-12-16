@@ -86,6 +86,9 @@ final class GameScene: SKScene {
     private var flameA = SKShapeNode()
     private var flameB = SKShapeNode()
     private var lastState: UInt8 = 255
+    private var resetRect = CGRect.zero
+    private var resetLabel = SKLabelNode(fontNamed: "AvenirNext-Bold")
+    private var enemyFlames: [SKShapeNode] = []
 
     // MARK: - setup
 
@@ -141,38 +144,86 @@ final class GameScene: SKScene {
         bgNode.position = CGPoint(x: size.width / 2, y: size.height / 2)
     }
 
+    private func nebulaBlob(_ cg: CGContext, _ x: CGFloat, _ y: CGFloat, _ r: CGFloat, _ col: UIColor) {
+        let cols = [col.cgColor, col.withAlphaComponent(0).cgColor] as CFArray
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: cols, locations: [0, 1]) {
+            let c = CGPoint(x: x, y: y)
+            cg.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: r,
+                                  options: [.drawsAfterEndLocation])
+        }
+    }
+
     private func makeBackgroundTexture() -> SKTexture {
         let sz = size
+        let W = sz.width, H = sz.height
         let renderer = UIGraphicsImageRenderer(size: sz)
         let img = renderer.image { ctx in
             let cg = ctx.cgContext
-            let c0 = UIColor(red: 0.031, green: 0.016, blue: 0.086, alpha: 1).cgColor
-            let c1 = UIColor(red: 0.075, green: 0.035, blue: 0.180, alpha: 1).cgColor
+            // base: azul-noite escuro em cima, roxo profundo embaixo
+            let c0 = UIColor(red: 0.016, green: 0.020, blue: 0.055, alpha: 1).cgColor
+            let c1 = UIColor(red: 0.075, green: 0.040, blue: 0.130, alpha: 1).cgColor
             if let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
                                      colors: [c0, c1] as CFArray, locations: [0, 1]) {
-                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0),
-                                      end: CGPoint(x: 0, y: sz.height), options: [])
+                cg.drawLinearGradient(grad, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: H), options: [])
             }
-            // brilho central
-            let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
-                               colors: [UIColor(red: 0.20, green: 0.11, blue: 0.44, alpha: 0.55).cgColor,
-                                        UIColor(red: 0.20, green: 0.11, blue: 0.44, alpha: 0.0).cgColor] as CFArray,
-                               locations: [0, 1])
-            if let g2 = g {
-                let c = CGPoint(x: sz.width * 0.5, y: sz.height * 0.52)
-                cg.drawRadialGradient(g2, startCenter: c, startRadius: 0,
-                                      endCenter: c, endRadius: sz.width * 0.95, options: [])
+            // faixa de nebulosa diagonal (esquerda-centro -> direita-topo)
+            nebulaBlob(cg, W * 0.18, H * 0.55, W * 0.75, UIColor(red: 0.42, green: 0.16, blue: 0.52, alpha: 0.42))
+            nebulaBlob(cg, W * 0.42, H * 0.46, W * 0.62, UIColor(red: 0.30, green: 0.16, blue: 0.62, alpha: 0.38))
+            nebulaBlob(cg, W * 0.72, H * 0.36, W * 0.66, UIColor(red: 0.16, green: 0.34, blue: 0.72, alpha: 0.34))
+            nebulaBlob(cg, W * 0.88, H * 0.46, W * 0.45, UIColor(red: 0.16, green: 0.50, blue: 0.80, alpha: 0.28))
+            nebulaBlob(cg, W * 0.30, H * 0.62, W * 0.40, UIColor(red: 0.55, green: 0.20, blue: 0.45, alpha: 0.30))
+            nebulaBlob(cg, W * 0.55, H * 0.30, W * 0.30, UIColor(red: 0.55, green: 0.45, blue: 0.95, alpha: 0.20))
+            nebulaBlob(cg, W * 0.50, H * 0.80, W * 0.70, UIColor(red: 0.05, green: 0.03, blue: 0.10, alpha: 0.55))
+
+            // poeira de estrelas (densa, deterministica)
+            var seed: UInt64 = 0x9E3779B97F4A7C15
+            func rnd() -> CGFloat {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return CGFloat((seed >> 33) % 100000) / 100000.0
             }
-            var seed: UInt64 = 987654321
-            for _ in 0..<190 {
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                let fx = CGFloat((seed >> 33) % 1000) / 1000.0
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                let fy = CGFloat((seed >> 33) % 1000) / 1000.0
-                seed = seed &* 6364136223846793005 &+ 1442695040888963407
-                let fa = CGFloat((seed >> 33) % 1000) / 1000.0
-                cg.setFillColor(UIColor(white: 1.0, alpha: 0.08 + fa * 0.35).cgColor)
-                cg.fillEllipse(in: CGRect(x: fx * sz.width, y: fy * sz.height, width: 1.4, height: 1.4))
+            for i in 0..<900 {
+                let x = rnd() * W, y = rnd() * H
+                let a = 0.10 + rnd() * rnd() * 0.85
+                let s: CGFloat = i % 23 == 0 ? 2.0 : (i % 5 == 0 ? 1.4 : 0.9)
+                cg.setFillColor(UIColor(red: 0.85, green: 0.90, blue: 1.0, alpha: a).cgColor)
+                cg.fillEllipse(in: CGRect(x: x, y: y, width: s, height: s))
+            }
+            // lua escura no alto a esquerda
+            let moonC = CGPoint(x: W * 0.30, y: H * 0.285)
+            let moonR = W * 0.030
+            if let mg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                   colors: [UIColor(red: 0.16, green: 0.14, blue: 0.26, alpha: 1).cgColor,
+                                            UIColor(red: 0.05, green: 0.05, blue: 0.10, alpha: 1).cgColor] as CFArray,
+                                   locations: [0, 1]) {
+                cg.saveGState()
+                cg.addEllipse(in: CGRect(x: moonC.x - moonR, y: moonC.y - moonR, width: moonR * 2, height: moonR * 2))
+                cg.clip()
+                cg.drawLinearGradient(mg, start: CGPoint(x: moonC.x - moonR, y: moonC.y - moonR),
+                                      end: CGPoint(x: moonC.x + moonR, y: moonC.y + moonR), options: [])
+                cg.restoreGState()
+            }
+            // planeta com anel a direita
+            let pc = CGPoint(x: W * 0.86, y: H * 0.615)
+            let pr = W * 0.040
+            cg.saveGState()
+            cg.translateBy(x: pc.x, y: pc.y)
+            cg.rotate(by: -0.45)
+            cg.setStrokeColor(UIColor(red: 0.55, green: 0.58, blue: 0.80, alpha: 0.55).cgColor)
+            cg.setLineWidth(W * 0.008)
+            cg.strokeEllipse(in: CGRect(x: -pr * 1.9, y: -pr * 0.55, width: pr * 3.8, height: pr * 1.1))
+            cg.setFillColor(UIColor(red: 0.10, green: 0.09, blue: 0.18, alpha: 1).cgColor)
+            cg.fillEllipse(in: CGRect(x: -pr, y: -pr, width: pr * 2, height: pr * 2))
+            cg.setFillColor(UIColor(red: 0.18, green: 0.16, blue: 0.30, alpha: 0.9).cgColor)
+            cg.fillEllipse(in: CGRect(x: -pr * 0.8, y: -pr * 0.9, width: pr * 1.3, height: pr * 1.3))
+            cg.restoreGState()
+            // vinheta
+            if let vg = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                   colors: [UIColor(white: 0, alpha: 0).cgColor,
+                                            UIColor(white: 0, alpha: 0.55).cgColor] as CFArray,
+                                   locations: [0.45, 1]) {
+                let c = CGPoint(x: W / 2, y: H / 2)
+                cg.drawRadialGradient(vg, startCenter: c, startRadius: 0, endCenter: c, endRadius: max(W, H) * 0.75,
+                                      options: [.drawsAfterEndLocation])
             }
         }
         return SKTexture(image: img)
@@ -318,7 +369,7 @@ final class GameScene: SKScene {
         }
         // nave
         shipNode.anchorPoint = CGPoint(x: 0, y: 1)
-        shipNode.size = CGSize(width: 12 * S, height: 18 * S)
+        shipNode.size = CGSize(width: 16 * S, height: 24 * S)
         world.addChild(shipNode)
         // misseis
         missileNode = SKShapeNode(rectOf: CGSize(width: max(2.5, 1.6 * S), height: 6 * S), cornerRadius: S)
@@ -384,6 +435,40 @@ final class GameScene: SKScene {
             ])))
             world.addChild(f)
         }
+        // botao RESET (canto superior direito, no nivel do painel do titulo)
+        let rw: CGFloat = max(62, size.width * 0.17), rh: CGFloat = max(20, size.width * 0.056)
+        resetRect = CGRect(x: size.width - rw - 14, y: titleLabel.position.y - rh * 0.45, width: rw, height: rh)
+        let rb = SKShapeNode(path: chamferPath(resetRect, rh * 0.42))
+        rb.fillColor = SKColor(red: 0.05, green: 0.10, blue: 0.18, alpha: 0.85)
+        rb.strokeColor = SKColor(red: 0.36, green: 0.88, blue: 1.0, alpha: 0.9)
+        rb.lineWidth = 1.2
+        rb.glowWidth = 2.5
+        world.addChild(rb)
+        resetLabel.removeFromParent()
+        resetLabel.text = "RESET"
+        resetLabel.fontSize = max(9, size.width * 0.026)
+        resetLabel.fontColor = UIColor(red: 0.72, green: 0.95, blue: 1.0, alpha: 1)
+        resetLabel.horizontalAlignmentMode = .center
+        resetLabel.verticalAlignmentMode = .center
+        resetLabel.position = CGPoint(x: resetRect.midX, y: resetRect.midY)
+        resetLabel.name = "reset"
+        rb.name = "reset"
+        world.addChild(resetLabel)
+
+        // chamas curtas sob cada inimigo (como na arte de referencia)
+        enemyFlames.removeAll()
+        for _ in 0..<maxEnemies {
+            let f = SKShapeNode(ellipseOf: CGSize(width: 3.2 * S, height: 6.0 * S))
+            f.fillColor = SKColor(red: 0.55, green: 0.85, blue: 1.0, alpha: 0.95)
+            f.strokeColor = SKColor(red: 0.8, green: 0.97, blue: 1.0, alpha: 0.9)
+            f.lineWidth = 0.5
+            f.glowWidth = 4
+            f.blendMode = .add
+            f.alpha = 0
+            world.addChild(f)
+            enemyFlames.append(f)
+        }
+
         flashNode.alpha = 0
         flashNode.anchorPoint = CGPoint(x: 0, y: 1)
         flashNode.position = CGPoint(x: 0, y: size.height)
@@ -477,13 +562,17 @@ final class GameScene: SKScene {
             n.anchorPoint = CGPoint(x: 0, y: 1)
             n.position = fx(CGFloat(e.x), CGFloat(e.y))
             n.alpha = 1
+            let fl = enemyFlames[i]
+            fl.position = fx(CGFloat(e.x) + 4.0, CGFloat(e.y) + CGFloat(e.h) + 1.2)
+            fl.alpha = odd ? 0 : 0.85
         }
+        for i in alive.count..<maxEnemies { enemyFlames[i].alpha = 0 }
 
-        shipNode.position = fx(CGFloat(game.playerX) - 2, 140)
+        shipNode.position = fx(CGFloat(game.playerX) - 4, 140)
         shipNode.alpha = (game.state == stGameOver) ? 0.25 : 1
         let flameOn: CGFloat = (game.state == stGameOver || game.state == stIntro) ? 0 : 1
-        flameA.position = fx(CGFloat(game.playerX) + 2.4, 156.2)
-        flameB.position = fx(CGFloat(game.playerX) + 5.2, 156.2)
+        flameA.position = fx(CGFloat(game.playerX) + 2.2, 158.6)
+        flameB.position = fx(CGFloat(game.playerX) + 5.8, 158.6)
         flameA.alpha = flameOn
         flameB.alpha = flameOn
 
@@ -647,6 +736,14 @@ final class GameScene: SKScene {
     private func handle(_ touches: Set<UITouch>) {
         guard let t = touches.first else { return }
         let p = t.location(in: self)
+        if resetRect.contains(p) {
+            mm_init(&game)
+            attract = true
+            touching = false
+            lastState = 255
+            Sfx.shared.play("wave_start", volume: 0.6)
+            return
+        }
         if game.state == stGameOver {
             mm_init(&game)
             attract = true
