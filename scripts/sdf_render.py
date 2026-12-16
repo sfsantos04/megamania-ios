@@ -66,7 +66,11 @@ def main():
                 save_imageset(f'Chunk_{sid}_{k}_{ch}', c)
                 n += 1
     # nave: 22 linhas, mas o desenho ocupa so as ultimas 12 -> recorta a caixa 8x22 inteira
-    ship = render(8, 0, 22)
+    full = render(8, 0, 22)
+    H24 = full.height
+    y0 = int(round(H24 * 11 / 24.0))   # PAD(1) + 10 linhas
+    y1 = int(round(H24 * 23 / 24.0))   # PAD(1) + 22 linhas
+    ship = full.crop((0, y0, full.width, y1)).resize((256, 384), Image.LANCZOS)
     ship.save(os.path.join(SPR, 'ship.png'))
     save_imageset('Ship', ship)
     n += 1

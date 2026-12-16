@@ -252,7 +252,7 @@ final class GameScene: SKScene {
         // vidas
         for i in 0..<6 {
             let n = SKSpriteNode(texture: SKTexture(imageNamed: "Ship"))
-            n.size = CGSize(width: 13 * S * 0.86, height: 30 * S * 0.72)
+            n.size = CGSize(width: 10 * S * 0.86, height: 15 * S * 0.72)
             n.anchorPoint = CGPoint(x: 0.5, y: 1)
             n.position = CGPoint(x: 22 + 10 * S * 0.86 * 0.5 + CGFloat(i) * 10 * S * 0.9,
                                  y: by - barRect.height * 0.5 - 10)
@@ -278,7 +278,7 @@ final class GameScene: SKScene {
         }
         // nave
         shipNode.anchorPoint = CGPoint(x: 0, y: 1)
-        shipNode.size = CGSize(width: 15 * S, height: 36 * S)
+        shipNode.size = CGSize(width: 12 * S, height: 18 * S)
         world.addChild(shipNode)
         // misseis
         missileNode = SKShapeNode(rectOf: CGSize(width: max(2.5, 1.6 * S), height: 6 * S), cornerRadius: S)
@@ -414,18 +414,18 @@ final class GameScene: SKScene {
                 let chunk = chunks[min(2, Int(e.row))]
                 if chunk < 0 { n.alpha = 0; continue }
                 n.texture = SKTexture(imageNamed: "Chunk_\(eid)_\(eframe)_\(chunk)")
-                n.size = CGSize(width: 10 * S, height: 6 * S)
+                n.size = CGSize(width: 8 * S, height: 4 * S)
             } else {
                 let rows = Int(mm_sprite_rows(e.id, UInt8(eframe)))
                 n.texture = SKTexture(imageNamed: "Sprite_\(eid)_\(eframe)")
-                n.size = CGSize(width: 10 * S, height: CGFloat(rows + 2) * S)
+                n.size = CGSize(width: 8 * S, height: CGFloat(rows) * S)
             }
             n.anchorPoint = CGPoint(x: 0, y: 1)
-            n.position = fx(CGFloat(e.x) - 1, CGFloat(e.y) - 1)
+            n.position = fx(CGFloat(e.x), CGFloat(e.y))
             n.alpha = 1
         }
 
-        shipNode.position = fx(CGFloat(game.playerX) - 3.5, 139.5)
+        shipNode.position = fx(CGFloat(game.playerX) - 2, 140)
         shipNode.alpha = (game.state == stGameOver) ? 0.25 : 1
 
         if game.missileOn != 0 {

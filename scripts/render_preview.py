@@ -14,7 +14,7 @@ W, H = 1080, 1920
 S = W / 160.0                # escala do campo TIA -> tela
 FIELD_Y = 280                # topo do campo 160x192 na tela
 PX = 16                      # pixels por pixel TIA nos PNGs
-PAD = 1
+PAD = 0
 
 PALETTE = {0: (255, 190, 60), 1: (60, 200, 255), 2: (150, 240, 40), 3: (255, 90, 220),
            4: (170, 120, 255), 5: (110, 170, 255), 6: (255, 110, 110), 7: (255, 210, 90)}
@@ -120,9 +120,9 @@ def sprite(name, tw=None, th=None):
 
 def crop_chunk(name, frame_h, chunk):
     im = Image.open(os.path.join(SPR, name)).convert('RGBA')
-    y0 = (PAD + chunk * 4) * PX
-    y1 = y0 + 4 * PX
-    return im.crop((0, y0, im.width, min(im.height, y1)))
+    y0 = int(round(im.height * (chunk * 4) / float(frame_h)))
+    y1 = int(round(im.height * min(frame_h, chunk * 4 + 4) / float(frame_h)))
+    return im.crop((0, y0, im.width, max(y0 + 2, y1)))
 
 
 def draw_frame(img, fr):
@@ -160,7 +160,7 @@ def draw_frame(img, fr):
 
     def blit(im, tx, ty, tw, th):
         im2 = im.resize((int(tw), int(th)), Image.LANCZOS)
-        img.alpha_composite(im2, (int(ax + (tx - PAD) * S), int(ay + (ty - PAD) * S)))
+        img.alpha_composite(im2, (int(round(ax + tx * S)), int(round(ay + ty * S))))
 
     for e in fr['enemies']:
         sid = e['id']
@@ -171,16 +171,16 @@ def draw_frame(img, fr):
             if chunk is None:
                 continue
             img_ = crop_chunk(name, FRAME_H[sid][k], chunk)
-            blit(img_, e['x'], e['y'], 10 * S, (img_.height / PX) * S)
+            blit(img_, e['x'], e['y'], 8 * S, 4 * S)
         else:
-            blit(sprite(name, 10 * PX, (FRAME_H[sid][k] + 2) * PX),
-                 e['x'], e['y'], 10 * S, (FRAME_H[sid][k] + 2) * S)
+            blit(sprite(name, 8 * PX, FRAME_H[sid][k] * PX),
+                 e['x'], e['y'], 8 * S, FRAME_H[sid][k] * S)
 
     # nave
-    sh = sprite('ship.png', 10 * PX, 24 * PX)
-    sw, shh = 15 * S, 36 * S
+    sh = sprite('ship.png', 8 * PX, 12 * PX)
+    sw, shh = 15 * S, 22.5 * S
     img.alpha_composite(sh.resize((int(sw), int(shh)), Image.LANCZOS),
-                        (int(ax + (fr['playerX'] - 3.5) * S), int(ay + (139.5) * S)))
+                        (int(round(ax + (fr['playerX'] - 3.5) * S)), int(round(ay + 139.5 * S))))
 
     # misseis
     if fr.get('missile'):
@@ -225,8 +225,8 @@ def draw_frame(img, fr):
 
     # vidas
     for i in range(fr['lives']):
-        sh = Image.open(os.path.join(SPR, 'ship.png')).convert('RGBA').resize((int(7 * S), int(17 * S)), Image.LANCZOS)
-        img.alpha_composite(sh, (int(70 + i * 7.5 * S), int(by + 60)))
+        sh = Image.open(os.path.join(SPR, 'ship.png')).convert('RGBA').resize((int(7 * S), int(10.5 * S)), Image.LANCZOS)
+        img.alpha_composite(sh, (int(70 + i * 7.5 * S), int(by + 62)))
 
     # rodape
     d = ImageDraw.Draw(img)
