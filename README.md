@@ -6,6 +6,8 @@ tabelas e sprites extraídos do disassembly do jogo original e arte moderna
 
 - App: Swift + SpriteKit (`App/GameScene.swift`), tela retrato.
 - Motor: C99 (`core/mm.c`), roda em 60 Hz fixos no espaço nativo do TIA (160×192).
+- Som: `scripts/make_sounds.py` sintetiza os 5 efeitos do ROM (TIA: AUDC/AUDF/AUDV
+  extraidos de `ref/megamania.asm`) em WAV 31400 Hz, tocados por `App/Sfx.swift` (AVAudioPlayer).
 - Arte: sprites 3D renderizados por ray marching (`tools/sdf_sprites.c`) e assados em PNG por
   `scripts/sdf_render.py` — a caixa 8×h e os frames de animação continuam os do ROM.
 - Build: XcodeGen + GitHub Actions (`macos-15`) → IPA sem assinatura + capturas no simulador.

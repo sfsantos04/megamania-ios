@@ -206,16 +206,16 @@ final class GameScene: SKScene {
         livesNodes.removeAll()
         emNodes.removeAll()
 
-        let topInset = size.height * 0.052          // Dynamic Island / notch
+        let topInset = size.height * 0.078          // Dynamic Island / notch
         let top = fieldTopY - topInset
         titleLabel.text = "M E G A M A N I A"
-        titleLabel.fontSize = max(15, size.width * 0.048)
+        titleLabel.fontSize = max(14, size.width * 0.044)
         titleLabel.fontColor = UIColor(red: 0.49, green: 0.98, blue: 1.0, alpha: 1)
         titleLabel.horizontalAlignmentMode = .center
         titleLabel.position = CGPoint(x: size.width / 2, y: top + topBand - 22)
         titlePanel.removeFromParent()
         let tw = max(190, size.width * 0.62)
-        let th = max(30, size.width * 0.105)
+        let th = max(28, size.width * 0.095)
         let prect = CGRect(x: size.width / 2 - tw / 2, y: titleLabel.position.y - th * 0.36,
                            width: tw, height: th)
         titlePanel = SKShapeNode(path: chamferPath(prect, th * 0.42))
