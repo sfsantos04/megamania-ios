@@ -89,7 +89,6 @@ final class GameScene: SKScene {
     private var lastState: UInt8 = 255
     private var resetRect = CGRect.zero
     private var resetLabel = SKLabelNode(fontNamed: "AvenirNext-Bold")
-    private var enemyFlames: [SKShapeNode] = []
 
     // MARK: - setup
 
@@ -469,20 +468,6 @@ final class GameScene: SKScene {
         rb.name = "reset"
         world.addChild(resetLabel)
 
-        // chamas curtas sob cada inimigo (como na arte de referencia)
-        enemyFlames.removeAll()
-        for _ in 0..<maxEnemies {
-            let f = SKShapeNode(ellipseOf: CGSize(width: 4.0 * S, height: 7.0 * S))
-            f.fillColor = SKColor(red: 0.55, green: 0.85, blue: 1.0, alpha: 0.95)
-            f.strokeColor = SKColor(red: 0.8, green: 0.97, blue: 1.0, alpha: 0.9)
-            f.lineWidth = 0.5
-            f.glowWidth = 4
-            f.blendMode = .add
-            f.alpha = 0
-            world.addChild(f)
-            enemyFlames.append(f)
-        }
-
         flashNode.alpha = 0
         flashNode.anchorPoint = CGPoint(x: 0, y: 1)
         flashNode.position = CGPoint(x: 0, y: size.height)
@@ -587,11 +572,7 @@ final class GameScene: SKScene {
             } else {
                 nb.alpha = 0
             }
-            let fl = enemyFlames[i]
-            fl.position = fx(CGFloat(e.x) + 4.0, CGFloat(e.y) + CGFloat(e.h) + 0.6)
-            fl.alpha = odd ? 0 : 0.95
         }
-        for i in alive.count..<maxEnemies { enemyFlames[i].alpha = 0 }
 
         shipNode.position = fx(CGFloat(game.playerX) - 4, 140)
         shipNode.alpha = (game.state == stGameOver) ? 0.25 : 1
