@@ -120,9 +120,7 @@ def sprite(name, tw=None, th=None):
 
 def crop_chunk(name, frame_h, chunk):
     im = Image.open(os.path.join(SPR, name)).convert('RGBA')
-    y0 = int(round(im.height * (chunk * 4) / float(frame_h)))
-    y1 = int(round(im.height * min(frame_h, chunk * 4 + 4) / float(frame_h)))
-    return im.crop((0, y0, im.width, max(y0 + 2, y1)))
+    return im.resize((256, 128), Image.LANCZOS)
 
 
 def draw_frame(img, fr):

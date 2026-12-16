@@ -36,10 +36,8 @@ def render(sid, frame, h):
 
 
 def crop_chunk(full, ch, h):
-    ppr = full.height / float(h + 2)
-    y0 = int(round((1 + 4 * ch) * ppr))
-    y1 = int(round((1 + 4 * ch + 4) * ppr))
-    return full.crop((0, y0, full.width, y1))
+    # chunk = arte inteira encaixada no bloco 8x4 (cada chunk e um inimigo completo)
+    return full.resize((256, 128), Image.LANCZOS)
 
 
 def save_imageset(name, img):

@@ -122,9 +122,8 @@ def process(sid):
         img.save(os.path.join(SPR, f'e_{sid}_{k}.png'))
         save_imageset(f'Sprite_{sid}_{k}', img)
         for ch in range(4):
-            y0 = min(fh - 2, int(round(fh * (4 * ch) / h)))
-            y1 = min(fh, max(y0 + 2, int(round(fh * min(h, 4 * ch + 4) / h))))
-            c = img.crop((0, y0, fw, y1))
+            dirs = 'ESWD'[ch] if ch < 4 else 'E'
+            c = img.resize((fw, int(fw * 4 / 8)), Image.LANCZOS)
             c.save(os.path.join(SPR, f'c_{sid}_{k}_{ch}.png'))
             save_imageset(f'Chunk_{sid}_{k}_{ch}', c)
     print('ok', sid, src, art.size)

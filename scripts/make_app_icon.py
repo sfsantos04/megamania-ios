@@ -8,6 +8,36 @@ sys.path.insert(0, os.path.join(ROOT, 'scripts'))
 import art
 
 def main():
+    cover = os.path.join(ROOT, 'ref', 'icon_cover.jpg')
+    aset0 = os.path.join(ROOT, 'Assets', 'Assets.xcassets', 'AppIcon.appiconset')
+    os.makedirs(aset0, exist_ok=True)
+    if os.path.exists(cover):
+        im = Image.open(cover).convert('RGB')
+        W, H = im.size
+        sc = W / 1512.0
+        art = im.crop((int(150 * sc), int(540 * sc), int(1360 * sc), int(1505 * sc)))
+        w, h = art.size
+        side = min(w, h)
+        x0 = (w - side) // 2 + int(0.10 * side)
+        sq = art.crop((x0, 0, x0 + side, side))
+        box = (112, 250, 957, 1095)
+        sq = sq.crop(box).resize((1024, 1024), Image.LANCZOS)
+        sq.save(os.path.join(aset0, 'icon-1024.png'))
+        os.makedirs(os.path.join(ROOT, 'docs'), exist_ok=True)
+        sq.resize((120, 120), Image.LANCZOS).save(os.path.join(ROOT, 'docs', 'icon-120.png'))
+        json.dump({'images': [{'idiom': 'universal', 'platform': 'ios', 'size': '1024x1024',
+                               'filename': 'icon-1024.png'}],
+                   'info': {'author': 'xcode', 'version': 1}},
+                  open(os.path.join(aset0, 'Contents.json'), 'w'), indent=2)
+        accent = os.path.join(ROOT, 'Assets', 'Assets.xcassets', 'AccentColor.colorset')
+        os.makedirs(accent, exist_ok=True)
+        json.dump({'colors': [{'idiom': 'universal', 'color': {'color-space': 'srgb',
+                                                               'components': {'red': '0.490', 'green': '0.976',
+                                                                              'blue': '1.000', 'alpha': '1.000'}}}],
+                   'info': {'author': 'xcode', 'version': 1}},
+                  open(os.path.join(accent, 'Contents.json'), 'w'), indent=2)
+        print('icone da capa:', os.path.join(aset0, 'icon-1024.png'))
+        return
     data = json.load(open(os.path.join(ROOT, 'tools', 'sprites.json')))
     SIZE = 1024
     icon = Image.new('RGBA', (SIZE, SIZE), (0, 0, 0, 255))
