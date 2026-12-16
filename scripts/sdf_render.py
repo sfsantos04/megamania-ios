@@ -36,9 +36,22 @@ def render(sid, frame, h):
 
 
 def crop_chunk(full, ch, h):
-    # chunk = arte inteira encaixada no bloco 8x4 (cada chunk e um inimigo completo)
-    return full.resize((256, 128), Image.LANCZOS)
+    # chunk = inimigo inteiro encaixado (contain) no bloco 8x4
+    return chunk_fit(full)
 
+
+
+def chunk_fit(img):
+    """chunk = inimigo inteiro, sem distorcer: recorta o conteudo e encaixa (contain) no bloco 8x4."""
+    bb = img.split()[3].getbbox()
+    if bb:
+        img = img.crop(bb)
+    W, H = 256, 128
+    s = min(W / img.width, H / img.height)
+    nw, nh = max(1, int(img.width * s)), max(1, int(img.height * s))
+    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    out.alpha_composite(img.resize((nw, nh), Image.LANCZOS), ((W - nw) // 2, (H - nh) // 2))
+    return out
 
 def save_imageset(name, img):
     d = os.path.join(ASSET, f'{name}.imageset')

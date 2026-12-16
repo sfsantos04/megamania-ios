@@ -92,6 +92,19 @@ def fit_box(art, fw, fh, band_top_frac):
     return canvas
 
 
+
+def chunk_fit(img):
+    """chunk = inimigo inteiro, sem distorcer: recorta o conteudo e encaixa (contain) no bloco 8x4."""
+    bb = img.split()[3].getbbox()
+    if bb:
+        img = img.crop(bb)
+    W, H = 256, 128
+    s = min(W / img.width, H / img.height)
+    nw, nh = max(1, int(img.width * s)), max(1, int(img.height * s))
+    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    out.alpha_composite(img.resize((nw, nh), Image.LANCZOS), ((W - nw) // 2, (H - nh) // 2))
+    return out
+
 def save_imageset(name, img):
     d = os.path.join(ASSET, f'{name}.imageset')
     os.makedirs(d, exist_ok=True)
@@ -123,7 +136,7 @@ def process(sid):
         save_imageset(f'Sprite_{sid}_{k}', img)
         for ch in range(4):
             dirs = 'ESWD'[ch] if ch < 4 else 'E'
-            c = img.resize((fw, int(fw * 4 / 8)), Image.LANCZOS)
+            c = chunk_fit(img)
             c.save(os.path.join(SPR, f'c_{sid}_{k}_{ch}.png'))
             save_imageset(f'Chunk_{sid}_{k}_{ch}', c)
     print('ok', sid, src, art.size)

@@ -73,6 +73,7 @@ final class GameScene: SKScene {
     private let overSub = SKLabelNode(fontNamed: "AvenirNext-DemiBold")
 
     private var enemyNodes: [SKSpriteNode] = []
+    private var enemyNodesB: [SKSpriteNode] = []   // copia do inimigo que atravessa a borda (wrap)
     private var shipNode = SKSpriteNode(texture: SKTexture(imageNamed: "Ship"))
     private var livesNodes: [SKSpriteNode] = []
     private var barBG = SKShapeNode()
@@ -256,6 +257,7 @@ final class GameScene: SKScene {
 
         world.removeAllChildren()
         enemyNodes.removeAll()
+        enemyNodesB.removeAll()
         livesNodes.removeAll()
         emNodes.removeAll()
 
@@ -368,6 +370,14 @@ final class GameScene: SKScene {
             n.alpha = 0
             world.addChild(n)
             enemyNodes.append(n)
+        }
+        // copias para o wrap horizontal (inimigo saindo por um lado aparece no outro)
+        for _ in 0..<maxEnemies {
+            let n = SKSpriteNode(texture: SKTexture(imageNamed: "Sprite_0_0"))
+            n.anchorPoint = CGPoint(x: 0, y: 1)
+            n.alpha = 0
+            world.addChild(n)
+            enemyNodesB.append(n)
         }
         // nave
         shipNode.anchorPoint = CGPoint(x: 0, y: 1)
@@ -544,8 +554,10 @@ final class GameScene: SKScene {
 
         for i in 0..<maxEnemies {
             let n = enemyNodes[i]
+            let nb = enemyNodesB[i]
             if i >= alive.count {
                 n.alpha = 0
+                nb.alpha = 0
                 continue
             }
             let e = alive[i]
@@ -566,6 +578,15 @@ final class GameScene: SKScene {
             n.anchorPoint = CGPoint(x: 0, y: 1)
             n.position = fx(CGFloat(e.x), CGFloat(e.y))
             n.alpha = 1
+            // wrap horizontal: se o sprite passa da borda direita, desenha a copia do outro lado
+            if CGFloat(e.x) + 8.0 > 160.0 {
+                nb.texture = n.texture
+                nb.size = n.size
+                nb.position = fx(CGFloat(e.x) - 160.0, CGFloat(e.y))
+                nb.alpha = 1
+            } else {
+                nb.alpha = 0
+            }
             let fl = enemyFlames[i]
             fl.position = fx(CGFloat(e.x) + 4.0, CGFloat(e.y) + CGFloat(e.h) + 0.6)
             fl.alpha = odd ? 0 : 0.95

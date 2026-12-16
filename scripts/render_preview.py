@@ -120,7 +120,15 @@ def sprite(name, tw=None, th=None):
 
 def crop_chunk(name, frame_h, chunk):
     im = Image.open(os.path.join(SPR, name)).convert('RGBA')
-    return im.resize((256, 128), Image.LANCZOS)
+    bb = im.split()[3].getbbox()
+    if bb:
+        im = im.crop(bb)
+    W, H = 256, 128
+    sc = min(W / im.width, H / im.height)
+    nw, nh = max(1, int(im.width * sc)), max(1, int(im.height * sc))
+    out = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    out.alpha_composite(im.resize((nw, nh), Image.LANCZOS), ((W - nw) // 2, (H - nh) // 2))
+    return out
 
 
 def draw_frame(img, fr):
